@@ -1,0 +1,512 @@
+{% extends "base.html" %}
+
+{% block title %}Evaluate - Answer Sheet Evaluation System{% endblock %}
+
+{% block content %}
+<div class="evaluate-container">
+    <div class="page-header">
+        <div class="page-header-content">
+            <div class="page-header-icon">⚖️</div>
+            <div>
+                <h1>Evaluate Student Scripts</h1>
+                <p class="description">Run evaluation to score student answers based on the marking scheme.</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card" style="padding: 20px;">
+        <div class="card-header">
+            <h2 class="card-title">Evaluation Form</h2>
+        </div>
+        <div class="card-body">
+            <form id="evaluateForm">
+                <div class="form-group">
+                    <label for="exam_select">Select Subject/Exam:</label>
+                    <select id="exam_select" name="exam_select">
+                        <option value="">-- Choose an exam --</option>
+                    </select>
+                    <small>Select from existing exams or enter Exam ID manually below</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="exam_id">Or Enter Exam ID Manually:</label>
+                    <input type="text" id="exam_id" placeholder="Leave blank if selected from dropdown">
+                    <small>Enter the exam ID that was generated when you uploaded the marking scheme</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="student_id">Student ID</label>
+                    <input type="text" id="student_id" placeholder="Enter student ID from script upload" required>
+                    <small>Enter the student ID that was used when uploading the answer script</small>
+                </div>
+                
+                <div class="form-actions">
+                    <button type="button" onclick="loadPreview()" class="btn btn-secondary">🔍 Preview Data</button>
+                    <button type="button" onclick="runEvaluation()" class="btn btn-primary">⚖️ Run Evaluation</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <div id="previewSection" class="preview-section" style="display:none;">
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">🔍 Data Preview</h2>
+            </div>
+            <div class="card-body">
+                <div class="preview-grid">
+                    <div class="preview-card">
+                        <h3>📚 Schema Information</h3>
+                        <div id="schemaPreview" class="preview-content">Loading...</div>
+                    </div>
+                    
+                    <div class="preview-card">
+                        <h3>📄 OCR Data</h3>
+                        <div id="ocrPreview" class="preview-content">Loading...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="evaluationStatus"></div>
+</div>
+
+<style>
+    .evaluate-container {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xl);
+    }
+    
+    .page-header {
+        background: var(--bg-primary);
+        border-radius: var(--radius-xl);
+        padding: var(--spacing-xl);
+        box-shadow: var(--shadow-md);
+        border: 1px solid var(--border-light);
+        margin-bottom: var(--spacing-xl);
+        backdrop-filter: blur(20px);
+    }
+    
+    .page-header-content {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-lg);
+    }
+    
+    .page-header-icon {
+        width: 64px;
+        height: 64px;
+        background: var(--primary-gradient);
+        border-radius: var(--radius-lg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        flex-shrink: 0;
+        box-shadow: var(--shadow-md);
+    }
+    
+    .page-header h1 {
+        font-size: clamp(2rem, 3vw, 2.5rem);
+        margin: 0 0 var(--spacing-sm) 0;
+        background: var(--primary-gradient);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+        font-weight: 700;
+    }
+    
+    .description {
+        color: var(--text-secondary);
+        font-size: 1.1rem;
+        margin: 0;
+        max-width: 680px;
+    }
+    
+    .card-header {
+        margin-bottom: var(--spacing-lg);
+        padding-bottom: var(--spacing-md);
+        border-bottom: 1px solid var(--border-light);
+    }
+    
+    .card-title {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: var(--text-primary);
+        background: var(--primary-gradient);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }
+    
+    .form-group {
+        margin-bottom: var(--spacing-lg);
+    }
+    
+    .form-group label {
+        display: block;
+        margin-bottom: var(--spacing-xs);
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    
+    .form-group input[type="text"],
+    .form-group select {
+        width: 100%;
+        padding: 0.85rem 1rem;
+        border: 1px solid var(--border-light);
+        border-radius: var(--radius-md);
+        font-size: 1rem;
+        font-family: inherit;
+        transition: all var(--transition-base);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+        box-sizing: border-box;
+    }
+    
+    .form-group input[type="text"]:hover,
+    .form-group select:hover {
+        border-color: var(--glass-border);
+        background: rgba(255, 255, 255, 0.05);
+    }
+    
+    .form-group input[type="text"]:focus,
+    .form-group select:focus {
+        outline: none;
+        border-color: var(--glass-border-strong);
+        box-shadow: 0 0 0 3px rgba(141, 177, 255, 0.25);
+        background: rgba(255, 255, 255, 0.06);
+    }
+    
+    .form-group select {
+        cursor: pointer;
+    }
+    
+    .form-group select option {
+        background: var(--bg-primary);
+        color: var(--text-primary);
+    }
+    
+    .form-group small {
+        display: block;
+        color: var(--text-tertiary);
+        margin-top: var(--spacing-xs);
+        font-size: 0.9em;
+    }
+    
+    .form-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--spacing-md);
+        margin-top: var(--spacing-xl);
+    }
+    
+    .preview-section {
+        margin-top: var(--spacing-xl);
+    }
+    
+    .preview-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: var(--spacing-lg);
+    }
+    
+    .preview-card {
+        background: var(--bg-primary);
+        padding: var(--spacing-xl);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-md);
+        border: 1px solid var(--border-light);
+        backdrop-filter: blur(20px);
+        transition: transform var(--transition-base), box-shadow var(--transition-base);
+    }
+    
+    .preview-card:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-lg);
+    }
+    
+    .preview-card h3 {
+        margin-top: 0;
+        margin-bottom: var(--spacing-md);
+        color: var(--text-primary);
+        font-size: 1.25rem;
+        font-weight: 600;
+    }
+    
+    .preview-content {
+        background: var(--bg-tertiary);
+        padding: var(--spacing-lg);
+        border-radius: var(--radius-md);
+        max-height: 400px;
+        overflow-y: auto;
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+        line-height: 1.6;
+        border: 1px solid var(--border-light);
+        backdrop-filter: blur(10px);
+    }
+    
+    .preview-content::-webkit-scrollbar {
+        width: 8px;
+    }
+    
+    .preview-content::-webkit-scrollbar-track {
+        background: var(--bg-tertiary);
+        border-radius: var(--radius-sm);
+    }
+    
+    .preview-content::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: var(--radius-sm);
+    }
+    
+    .preview-content::-webkit-scrollbar-thumb:hover {
+        background: rgba(255, 255, 255, 0.3);
+    }
+    
+    .preview-content ul {
+        margin: var(--spacing-md) 0;
+        padding-left: var(--spacing-lg);
+    }
+    
+    .preview-content li {
+        margin: var(--spacing-sm) 0;
+    }
+    
+    #evaluationStatus {
+        margin-top: var(--spacing-xl);
+    }
+    
+    #evaluationStatus .alert {
+        backdrop-filter: blur(20px);
+    }
+    
+    .evaluate-container .card {
+        backdrop-filter: blur(20px);
+    }
+    
+    @media (max-width: 768px) {
+        .page-header-content {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+        
+        .page-header-icon {
+            width: 56px;
+            height: 56px;
+            font-size: 1.75rem;
+        }
+        
+        .form-actions {
+            grid-template-columns: 1fr;
+            gap: var(--spacing-sm);
+        }
+        
+        .form-actions .btn {
+            width: 100%;
+        }
+        
+        .preview-grid {
+            grid-template-columns: 1fr;
+            gap: var(--spacing-md);
+        }
+        
+        .preview-card {
+            padding: var(--spacing-md);
+        }
+        
+        .page-header {
+            padding: var(--spacing-lg);
+        }
+        
+        .page-header h1 {
+            font-size: 2rem;
+        }
+        
+        .card {
+            padding: var(--spacing-md);
+        }
+        
+        .form-group input,
+        .form-group select {
+            font-size: 16px; /* Prevents zoom on iOS */
+        }
+    }
+    
+    @media (max-width: 480px) {
+        .page-header-icon {
+            width: 48px;
+            height: 48px;
+            font-size: 1.5rem;
+        }
+        
+        .page-header h1 {
+            font-size: 1.5rem;
+        }
+        
+        .description {
+            font-size: 0.95rem;
+        }
+        
+        .preview-card h3 {
+            font-size: 1.1rem;
+        }
+        
+        .preview-content {
+            font-size: 0.9rem;
+        }
+    }
+</style>
+
+<script>
+const examSelect = document.getElementById('exam_select');
+const examIdInput = document.getElementById('exam_id');
+
+// Load exams on page load
+async function loadExams() {
+    try {
+        const response = await fetch('{{ url_for("get_exams") }}');
+        const result = await response.json();
+        
+        if (result.success && result.data) {
+            result.data.forEach(exam => {
+                const option = document.createElement('option');
+                option.value = exam.exam_id;
+                option.textContent = exam.subject_name;
+                examSelect.appendChild(option);
+            });
+        }
+    } catch (error) {
+        console.error('Error loading exams:', error);
+    }
+}
+
+// Load exams when page loads
+document.addEventListener('DOMContentLoaded', loadExams);
+
+// Handle exam selection
+if (examSelect && examIdInput) {
+    examSelect.addEventListener('change', (e) => {
+        if (e.target.value) {
+            examIdInput.value = e.target.value;
+            examIdInput.style.backgroundColor = 'rgba(102, 126, 234, 0.1)';
+        } else {
+            examIdInput.value = '';
+            examIdInput.style.backgroundColor = '';
+        }
+    });
+}
+
+async function loadPreview() {
+    const examId = examIdInput.value.trim() || examSelect.value;
+    const studentId = document.getElementById('student_id').value;
+    
+    if (!examId || !studentId) {
+        alert('Please select or enter an Exam ID and Student ID');
+        return;
+    }
+    
+    document.getElementById('previewSection').style.display = 'block';
+    
+    // Load schema
+    try {
+        const schemaResp = await fetch(`{{ url_for('get_schema', exam_id='') }}${examId}`);
+        const schemaData = await schemaResp.json();
+        
+        if (schemaData.success && schemaData.data.questions) {
+            const questions = schemaData.data.questions;
+            let schemaHtml = `<p><strong>Questions:</strong> ${questions.length}</p>`;
+            schemaHtml += '<ul>';
+            questions.forEach(q => {
+                schemaHtml += `<li>Q${q.questionNumber}: ${q.maxMarks} marks</li>`;
+            });
+            schemaHtml += '</ul>';
+            document.getElementById('schemaPreview').innerHTML = schemaHtml;
+        } else {
+            document.getElementById('schemaPreview').innerHTML = '<p style="color: var(--danger-color);">Schema not found</p>';
+        }
+    } catch (e) {
+        document.getElementById('schemaPreview').innerHTML = `<p style="color: var(--danger-color);">Error: ${e.message}</p>`;
+    }
+    
+    // Load OCR data
+    try {
+        const ocrResp = await fetch(`{{ url_for('get_ocr_data', exam_id='', student_id='') }}${examId}/${studentId}`);
+        const ocrData = await ocrResp.json();
+        
+        if (ocrData.success) {
+            let ocrHtml = `<p><strong>Pages:</strong> ${ocrData.total_pages}</p>`;
+            ocrHtml += '<ul>';
+            ocrData.data.forEach(p => {
+                ocrHtml += `<li>Page ${p.page_number}: Q${p.question_number} (Conf: ${(p.confidence*100).toFixed(0)}%)</li>`;
+            });
+            ocrHtml += '</ul>';
+            document.getElementById('ocrPreview').innerHTML = ocrHtml;
+        } else {
+            document.getElementById('ocrPreview').innerHTML = '<p style="color: var(--danger-color);">No OCR data found</p>';
+        }
+    } catch (e) {
+        document.getElementById('ocrPreview').innerHTML = `<p style="color: var(--danger-color);">Error: ${e.message}</p>`;
+    }
+}
+
+async function runEvaluation() {
+    const examId = examIdInput.value.trim() || examSelect.value;
+    const studentId = document.getElementById('student_id').value.trim();
+    
+    if (!examId || !studentId) {
+        alert('Please select or enter an Exam ID and Student ID');
+        return;
+    }
+    
+    const statusDiv = document.getElementById('evaluationStatus');
+    
+    // Show loading overlay
+    showLoadingOverlay('Processing answer sheets... This may take several minutes.');
+    
+    try {
+        const response = await fetch('{{ url_for("evaluate") }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                exam_id: examId,
+                student_id: studentId
+            })
+        });
+        
+        const result = await response.json();
+        
+        // Hide loading overlay
+        hideLoadingOverlay();
+        
+        if (result.success) {
+            statusDiv.innerHTML = `
+                <div class="alert alert-success">
+                    <strong>✅ Evaluation Completed!</strong>
+                    <br>
+                    <a href="{{ url_for('results', exam_id='') }}${examId}&student_id=${studentId}" class="btn btn-primary">View Results</a>
+                </div>
+            `;
+        } else {
+            statusDiv.innerHTML = `<div class="alert alert-danger"><strong>❌ Error:</strong> ${result.message}</div>`;
+        }
+    } catch (error) {
+        // Hide loading overlay on error
+        hideLoadingOverlay();
+        statusDiv.innerHTML = `<div class="alert alert-danger"><strong>❌ Error:</strong> ${error.message}</div>`;
+    }
+}
+
+document.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+        runEvaluation();
+    }
+});
+</script>
+{% endblock %}

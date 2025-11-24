@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Schema - Answer Sheet Evaluation System{% endblock %}
+
+{% block content %}
+<div class="upload-container">
+    <div class="upload-form-wrapper">
+        <h1>📤 Upload Marking Scheme</h1>
+        <p class="description">Upload the marking scheme PDF that will be used to evaluate student scripts.</p>
+        
+        <form id="schemaForm" enctype="multipart/form-data" method="POST">
+            <div class="form-group">
+                <label for="exam_select">Select Subject/Exam:</label>
+                <select id="exam_select" name="exam_select">
+                    <option value="">-- Choose an exam --</option>
+                </select>
+                <small>Select from existing exams or create a new one in <a href="{{ url_for('manage_exams') }}">Manage Exams</a></small>
+            </div>
+            
+            <div class="form-group">
+                <label for="exam_id">Or Enter Exam ID Manually:</label>
+                <input type="text" id="exam_id" name="exam_id" placeholder="Leave blank if selected from dropdown">
+                <small>MongoDB ObjectId or any unique identifier</small>
+            </div>
+            
+            <div class="form-group">
+                <label for="professor_id">Professor ID (or auto-generate):</label>
+                <input type="text" id="professor_id" name="professor_id" placeholder="Leave blank for auto-generation">
+                <small>MongoDB ObjectId or any unique identifier</small>
+            </div>
+            
+            <div class="form-group">
+                <label for="subject_id">Subject ID (or auto-generate):</label>
+                <input type="text" id="subject_id" name="subject_id" placeholder="Leave blank for auto-generation">
+                <small>MongoDB ObjectId or any unique identifier</small>
+            </div>
+            
+            <div class="form-group">
+                <label for="file">Select PDF File:</label>
+                <div class="file-input-wrapper">
+                    <input type="file" id="file" name="file" accept=".pdf" required>
+                    <span class="file-input-label">Choose PDF file...</span>
+                </div>
+                <small>Maximum file size: 100MB</small>
+            </div>
+            
+            <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Upload Schema</button>
+        </form>
+        
+        <div id="uploadStatus"></div>
+    </div>
+    
+    <div class="info-box">
+        <h3>ℹ️ Instructions</h3>
+        <ul>
+            <li>Upload a PDF file containing the marking scheme</li>
+            <li>The system will extract and structure the scheme automatically</li>
+            <li>IDs will be auto-generated if not provided</li>
+            <li>Store the Exam ID for later use when uploading student scripts</li>
+        </ul>
+    </div>
+</div>
+
+<style>
+    .upload-container {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--spacing-xl);
+    }
+    
+    .upload-form-wrapper {
+        background: var(--bg-primary);
+        padding: var(--spacing-xl);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-md);
+        border: 1px solid var(--border-light);
+    }
+    
+    .description {
+        color: var(--text-secondary);
+        margin-bottom: var(--spacing-lg);
+    }
+    
+    .form-group {
+        margin-bottom: var(--spacing-lg);
+    }
+    
+    .form-group label {
+        display: block;
+        margin-bottom: var(--spacing-xs);
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    
+    .form-group input[type="text"],
+    .form-group input[type="file"],
+    .form-group select {
+        width: 100%;
+        padding: 0.85rem 1rem;
+        border: 1px solid var(--border-light);
+        border-radius: var(--radius-md);
+        font-size: 1rem;
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+    }
+    
+    .file-input-wrapper {
+        position: relative;
+        width: 100%;
+    }
+    
+    .file-input-wrapper input[type="file"] {
+        width: 100%;
+        padding: 12px;
+        border: 2px dashed rgba(255, 255, 255, 0.18);
+        border-radius: var(--radius-md);
+        cursor: pointer;
+        font-size: 0.95em;
+        transition: all var(--transition-base);
+        background: rgba(255, 255, 255, 0.02);
+    }
+    
+    .file-input-wrapper input[type="file"]:hover {
+        border-color: var(--glass-border);
+        background: rgba(255, 255, 255, 0.05);
+    }
+    
+    .file-input-wrapper input[type="file"]:focus {
+        outline: none;
+        border-color: var(--glass-border-strong);
+        background: rgba(255, 255, 255, 0.06);
+        box-shadow: 0 0 0 3px rgba(141, 177, 255, 0.25);
+    }
+    
+    .file-input-label {
+        display: none;
+    }
+    
+    .form-group small {
+        display: block;
+        color: var(--text-tertiary);
+        margin-top: var(--spacing-xs);
+        font-size: 0.9em;
+    }
+    
+    .form-group small a {
+        color: var(--primary-light);
+        text-decoration: none;
+    }
+    
+    .form-group small a:hover {
+        text-decoration: underline;
+    }
+    
+    #uploadStatus {
+        margin-top: 20px;
+    }
+    
+    .info-box {
+        background: var(--bg-secondary);
+        padding: var(--spacing-xl);
+        border-radius: var(--radius-xl);
+        border-left: 4px solid var(--primary-color);
+        border: 1px solid var(--border-light);
+    }
+    
+    .info-box h3 {
+        margin-top: 0;
+        color: var(--text-primary);
+    }
+    
+    .info-box ul {
+        margin: 0;
+        padding-left: 20px;
+    }
+    
+    .info-box li {
+        margin: 10px 0;
+        color: var(--text-secondary);
+    }
+    
+    @media (max-width: 768px) {
+        .upload-container {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+<script>
+const schemaForm = document.getElementById('schemaForm');
+const submitBtn = document.getElementById('submitBtn');
+const examSelect = document.getElementById('exam_select');
+const examIdInput = document.getElementById('exam_id');
+
+// Load exams on page load
+async function loadExams() {
+    try {
+        const response = await fetch('{{ url_for("get_exams") }}');
+        const result = await response.json();
+        
+        if (result.success && result.data) {
+            result.data.forEach(exam => {
+                const option = document.createElement('option');
+                option.value = exam.exam_id;
+                option.textContent = exam.subject_name;
+                examSelect.appendChild(option);
+            });
+        }
+    } catch (error) {
+        console.error('Error loading exams:', error);
+    }
+}
+
+// Load exams when page loads
+document.addEventListener('DOMContentLoaded', loadExams);
+
+// Handle exam selection
+examSelect.addEventListener('change', (e) => {
+    if (e.target.value) {
+        examIdInput.value = e.target.value;
+        examIdInput.style.backgroundColor = '#f0f8ff';
+    } else {
+        examIdInput.value = '';
+        examIdInput.style.backgroundColor = 'white';
+    }
+});
+
+// Log on page load
+console.log('Schema upload script loaded');
+console.log('Form element:', schemaForm);
+console.log('Submit button:', submitBtn);
+
+if (!schemaForm) {
+    console.error('Schema form not found!');
+}
+
+if (!submitBtn) {
+    console.error('Submit button not found!');
+}
+
+// Handle form submission
+schemaForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    console.log('Form submitted!');
+    
+    const fileInput = document.getElementById('file');
+    const statusDiv = document.getElementById('uploadStatus');
+    
+    console.log('File input:', fileInput);
+    console.log('Files selected:', fileInput.files.length);
+    
+    // Validate file selection
+    if (!fileInput.files || fileInput.files.length === 0) {
+        console.warn('No file selected');
+        statusDiv.innerHTML = '<div class="alert alert-danger"><strong>❌ Error:</strong> Please select a PDF file</div>';
+        return;
+    }
+    
+    const file = fileInput.files[0];
+    console.log('Selected file:', file.name, file.size, file.type);
+    
+    // Validate file type
+    if (!file.type.includes('pdf') && !file.name.endsWith('.pdf')) {
+        console.warn('Invalid file type');
+        statusDiv.innerHTML = '<div class="alert alert-danger"><strong>❌ Error:</strong> Please select a valid PDF file</div>';
+        return;
+    }
+    
+    // Validate file size (100MB)
+    if (file.size > 100 * 1024 * 1024) {
+        console.warn('File too large');
+        statusDiv.innerHTML = '<div class="alert alert-danger"><strong>❌ Error:</strong> File size exceeds 100MB limit</div>';
+        return;
+    }
+    
+    const formData = new FormData(schemaForm);
+    
+    // Show loading overlay
+    showLoadingOverlay('Uploading marking scheme... This may take a few minutes.');
+    
+    try {
+        console.log('Sending fetch request to upload endpoint');
+        const response = await fetch('{{ url_for("upload_schema") }}', {
+            method: 'POST',
+            body: formData
+        });
+        
+        console.log('Response status:', response.status);
+        const result = await response.json();
+        console.log('Response result:', result);
+        
+        // Hide loading overlay
+        hideLoadingOverlay();
+        
+        if (result.success) {
+            statusDiv.innerHTML = `
+                <div class="alert alert-success">
+                    <strong>✅ Success!</strong> Schema uploaded successfully.
+                    <br><strong>Exam ID:</strong> <code>${result.exam_id}</code>
+                    <br><strong>File:</strong> ${result.file}
+                    <br><small>Save the Exam ID for uploading student scripts</small>
+                </div>
+            `;
+            schemaForm.reset();
+            fileInput.value = '';
+        } else {
+            console.error('Upload failed:', result.message);
+            statusDiv.innerHTML = `<div class="alert alert-danger"><strong>❌ Error:</strong> ${result.message || 'Unknown error occurred'}</div>`;
+        }
+    } catch (error) {
+        // Hide loading overlay on error
+        hideLoadingOverlay();
+        console.error('Upload error:', error);
+        statusDiv.innerHTML = `<div class="alert alert-danger"><strong>❌ Error:</strong> ${error.message}</div>`;
+    }
+});
+
+// Update file input display when file is selected
+document.getElementById('file').addEventListener('change', (e) => {
+    console.log('File selected:', e.target.files.length > 0 ? e.target.files[0].name : 'none');
+    if (e.target.files.length > 0) {
+        e.target.title = e.target.files[0].name;
+    }
+});
+
+// Make button clickable
+submitBtn.addEventListener('click', (e) => {
+    console.log('Submit button clicked');
+});
+</script>
+{% endblock %}

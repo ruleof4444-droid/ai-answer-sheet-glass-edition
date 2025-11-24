@@ -1,0 +1,786 @@
+{% extends "base.html" %}
+
+{% block title %}Flagged Answers - Answer Sheet Evaluation System{% endblock %}
+
+{% block content %}
+<div class="flagged-answers-container">
+    <div class="page-header">
+        <h1>🚩 Flagged Answers</h1>
+        <p class="subtitle">Review and manage flagged questions from all evaluations</p>
+    </div>
+    
+    <!-- Filters -->
+    <div class="filters-section">
+        <div class="filter-group">
+            <label for="filter_exam_id">Filter by Exam ID:</label>
+            <input type="text" id="filter_exam_id" placeholder="Enter Exam ID" />
+        </div>
+        <div class="filter-group">
+            <label for="filter_student_id">Filter by Student ID:</label>
+            <input type="text" id="filter_student_id" placeholder="Enter Student ID" />
+        </div>
+        <button class="btn btn-primary" onclick="loadFlaggedAnswers()">🔍 Search</button>
+        <button class="btn btn-secondary" onclick="clearFilters()">Clear</button>
+    </div>
+    
+    <!-- Stats -->
+    <div id="stats" class="stats-section" style="display: none;">
+        <div class="stat-card">
+            <div class="stat-value" id="total_flagged">0</div>
+            <div class="stat-label">Total Flagged</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="unique_exams">0</div>
+            <div class="stat-label">Unique Exams</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="unique_students">0</div>
+            <div class="stat-label">Unique Students</div>
+        </div>
+    </div>
+    
+    <!-- Loading -->
+    <div id="loading" class="loading-message" style="display: none;">
+        <div class="spinner"></div>
+        <p>Loading flagged answers...</p>
+    </div>
+    
+    <!-- Flagged Answers List -->
+    <div id="flagged-list" class="flagged-list">
+        <p class="empty-message">Click "Search" to load flagged answers or clear filters to see all.</p>
+    </div>
+</div>
+
+<!-- Remove Flag Modal -->
+<div id="removeFlagModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Remove Flag</h2>
+            <span class="close" onclick="closeRemoveFlagModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+            <p><strong>Question:</strong> <span id="modal_question_number"></span></p>
+            <p><strong>Student:</strong> <span id="modal_student_id"></span></p>
+            <p><strong>Exam:</strong> <span id="modal_exam_id"></span></p>
+            
+            <div class="flags-section">
+                <label><strong>Select flags to remove:</strong></label>
+                <div id="modal_flags_list"></div>
+            </div>
+            
+            <div class="form-group">
+                <label for="remove_reason">Reason (optional):</label>
+                <textarea id="remove_reason" rows="3" placeholder="Enter reason for removing flag..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeRemoveFlagModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="confirmRemoveFlag()">Remove Flag(s)</button>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentFlaggedItems = [];
+let currentRemoveContext = null;
+
+function loadFlaggedAnswers() {
+    const examId = document.getElementById('filter_exam_id').value.trim();
+    const studentId = document.getElementById('filter_student_id').value.trim();
+    
+    const loadingDiv = document.getElementById('loading');
+    const flaggedList = document.getElementById('flagged-list');
+    
+    loadingDiv.style.display = 'block';
+    flaggedList.innerHTML = '';
+    
+    let url = '/api/flagged-answers';
+    const params = new URLSearchParams();
+    if (examId) params.append('exam_id', examId);
+    if (studentId) params.append('student_id', studentId);
+    if (params.toString()) url += '?' + params.toString();
+    
+    fetch(url)
+        .then(response => response.json())
+        .then(data => {
+            loadingDiv.style.display = 'none';
+            
+            if (data.success) {
+                currentFlaggedItems = data.data || [];
+                displayFlaggedAnswers(currentFlaggedItems);
+                updateStats(currentFlaggedItems);
+            } else {
+                flaggedList.innerHTML = `<div class="alert alert-danger">Error: ${data.message}</div>`;
+            }
+        })
+        .catch(error => {
+            loadingDiv.style.display = 'none';
+            flaggedList.innerHTML = `<div class="alert alert-danger">Error loading flagged answers: ${error.message}</div>`;
+            console.error('Error:', error);
+        });
+}
+
+function displayFlaggedAnswers(items) {
+    const flaggedList = document.getElementById('flagged-list');
+    
+    if (items.length === 0) {
+        flaggedList.innerHTML = '<div class="alert alert-info">No flagged answers found.</div>';
+        return;
+    }
+    
+    let html = '<div class="flagged-grid">';
+    
+    items.forEach((item, index) => {
+        const flagsHtml = item.flags.map(flag => {
+            // Handle flags that might contain "Reason: " prefix
+            const flagText = flag.startsWith('Reason:') ? flag : flag;
+            return `<span class="flag-badge">${escapeHtml(flagText)}</span>`;
+        }).join('');
+        
+        html += `
+            <div class="flagged-card">
+                <div class="flagged-header">
+                    <h3>Question ${item.question_number}</h3>
+                    <div class="flagged-meta">
+                        <span class="badge badge-warning">${item.flags.length} Flag(s)</span>
+                    </div>
+                </div>
+                
+                <div class="flagged-details">
+                    <div class="detail-row">
+                        <span class="detail-label">Exam ID:</span>
+                        <span class="detail-value">${escapeHtml(item.exam_id.substring(0, 20))}...</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Student ID:</span>
+                        <span class="detail-value">${escapeHtml(item.student_id.substring(0, 20))}...</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Marks:</span>
+                        <span class="detail-value">${item.scored_marks}/${item.max_marks}</span>
+                        ${item.gemini_marks ? `<span class="detail-value gemini-mark">(Agent: ${item.gemini_marks})</span>` : ''}
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Similarity:</span>
+                        <span class="detail-value">${(item.similarity * 100).toFixed(1)}%</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">OCR Confidence:</span>
+                        <span class="detail-value">${(item.ocr_confidence * 100).toFixed(1)}%</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Generated:</span>
+                        <span class="detail-value">${escapeHtml(item.generated_at)}</span>
+                    </div>
+                </div>
+                
+                <div class="flags-display">
+                    <strong>Flags:</strong>
+                    <div class="flags-list">${flagsHtml}</div>
+                </div>
+                
+                ${item.verification && item.verification.reason ? `
+                    <div class="verification-info">
+                        <strong>Verification:</strong>
+                        <p>${escapeHtml(item.verification.reason)}</p>
+                    </div>
+                ` : ''}
+                
+                <div class="flagged-actions">
+                    <a href="/results?exam_id=${encodeURIComponent(item.exam_id)}&student_id=${encodeURIComponent(item.student_id)}" 
+                       class="btn btn-sm btn-secondary" style="text-decoration: none;">View Full Results</a>
+                    <button type="button" class="btn btn-sm btn-primary" 
+                            onclick="openRemoveFlagModal(${index})"
+                            style="white-space: nowrap;">
+                        🚩 Remove Flag
+                    </button>
+                </div>
+            </div>
+        `;
+    });
+    
+    html += '</div>';
+    flaggedList.innerHTML = html;
+}
+
+function updateStats(items) {
+    const statsSection = document.getElementById('stats');
+    const uniqueExams = new Set(items.map(i => i.exam_id));
+    const uniqueStudents = new Set(items.map(i => i.student_id));
+    
+    document.getElementById('total_flagged').textContent = items.length;
+    document.getElementById('unique_exams').textContent = uniqueExams.size;
+    document.getElementById('unique_students').textContent = uniqueStudents.size;
+    
+    statsSection.style.display = 'flex';
+}
+
+function openRemoveFlagModal(index) {
+    const item = currentFlaggedItems[index];
+    if (!item) return;
+    
+    currentRemoveContext = {
+        exam_id: item.exam_id,
+        student_id: item.student_id,
+        question_number: item.question_number,
+        flags: item.flags
+    };
+    
+    document.getElementById('modal_question_number').textContent = `Question ${item.question_number}`;
+    document.getElementById('modal_student_id').textContent = item.student_id.substring(0, 30);
+    document.getElementById('modal_exam_id').textContent = item.exam_id.substring(0, 30);
+    
+    // Create checkboxes for each flag
+    const flagsList = document.getElementById('modal_flags_list');
+    flagsList.innerHTML = '';
+    
+    item.flags.forEach((flag, flagIndex) => {
+        const checkbox = document.createElement('div');
+        checkbox.className = 'flag-checkbox';
+        checkbox.innerHTML = `
+            <label>
+                <input type="checkbox" value="${flagIndex}" checked>
+                <span>${escapeHtml(flag)}</span>
+            </label>
+        `;
+        flagsList.appendChild(checkbox);
+    });
+    
+    // Add "Remove All" option
+    const removeAllDiv = document.createElement('div');
+    removeAllDiv.className = 'flag-checkbox';
+    removeAllDiv.innerHTML = `
+        <label>
+            <input type="checkbox" id="remove_all_flags">
+            <span><strong>Remove All Flags</strong></span>
+        </label>
+    `;
+    flagsList.appendChild(removeAllDiv);
+    
+    document.getElementById('removeFlagModal').style.display = 'block';
+}
+
+function closeRemoveFlagModal() {
+    document.getElementById('removeFlagModal').style.display = 'none';
+    document.getElementById('remove_reason').value = '';
+    currentRemoveContext = null;
+}
+
+function confirmRemoveFlag() {
+    if (!currentRemoveContext) return;
+    
+    const removeAll = document.getElementById('remove_all_flags').checked;
+    const checkboxes = document.querySelectorAll('#modal_flags_list input[type="checkbox"]:not(#remove_all_flags)');
+    
+    let flagsToRemove = [];
+    
+    if (removeAll) {
+        flagsToRemove = currentRemoveContext.flags;
+    } else {
+        checkboxes.forEach(cb => {
+            if (cb.checked) {
+                flagsToRemove.push(currentRemoveContext.flags[parseInt(cb.value)]);
+            }
+        });
+    }
+    
+    if (flagsToRemove.length === 0) {
+        alert('Please select at least one flag to remove.');
+        return;
+    }
+    
+    const reason = document.getElementById('remove_reason').value.trim();
+    
+    fetch('/api/remove-flag', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            exam_id: currentRemoveContext.exam_id,
+            student_id: currentRemoveContext.student_id,
+            question_number: currentRemoveContext.question_number,
+            flags_to_remove: flagsToRemove,
+            reason: reason || 'Manual removal by user'
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert(data.message);
+            closeRemoveFlagModal();
+            loadFlaggedAnswers(); // Reload the list
+        } else {
+            alert('Error: ' + data.message);
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('Error removing flag: ' + error.message);
+    });
+}
+
+function clearFilters() {
+    document.getElementById('filter_exam_id').value = '';
+    document.getElementById('filter_student_id').value = '';
+    loadFlaggedAnswers();
+}
+
+function escapeHtml(text) {
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    };
+    return text.replace(/[&<>"']/g, m => map[m]);
+}
+
+// Close modal when clicking outside
+window.onclick = function(event) {
+    const modal = document.getElementById('removeFlagModal');
+    if (event.target == modal) {
+        closeRemoveFlagModal();
+    }
+}
+
+// Load all flagged answers on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadFlaggedAnswers();
+});
+</script>
+
+<style>
+.flagged-answers-container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-xl);
+}
+
+.page-header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-sm);
+}
+
+.page-header h1 {
+    margin: 0;
+    font-size: clamp(2rem, 3vw, 2.8rem);
+    background: var(--primary-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+}
+
+.subtitle {
+    color: var(--text-secondary);
+    font-size: 1.1rem;
+}
+
+.filters-section {
+    background: var(--bg-secondary);
+    padding: var(--spacing-xl);
+    border-radius: var(--radius-xl);
+    margin-bottom: 0;
+    box-shadow: var(--shadow-md);
+    display: flex;
+    gap: var(--spacing-md);
+    align-items: flex-end;
+    flex-wrap: wrap;
+    border: 1px solid var(--border-light);
+}
+
+.filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-xs);
+    flex: 1;
+    min-width: 220px;
+}
+
+.filter-group label {
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+}
+
+.filter-group input {
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+    font-size: 1rem;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+}
+
+.stats-section {
+    display: flex;
+    gap: var(--spacing-lg);
+    flex-wrap: wrap;
+}
+
+.stat-card {
+    background: var(--bg-secondary);
+    padding: var(--spacing-lg);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+    text-align: center;
+    flex: 1;
+    min-width: 220px;
+    border: 1px solid var(--border-light);
+}
+
+.stat-value {
+    font-size: 2.4rem;
+    font-weight: bold;
+    color: var(--primary-light);
+    margin-bottom: var(--spacing-xs);
+}
+
+.stat-label {
+    color: var(--text-tertiary);
+    font-size: 0.9rem;
+}
+
+.loading-message {
+    text-align: center;
+    padding: var(--spacing-xl);
+    color: var(--text-secondary);
+    border-radius: var(--radius-xl);
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.flagged-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: var(--spacing-lg);
+}
+
+.flagged-card {
+    background: var(--bg-primary);
+    padding: var(--spacing-xl);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--border-light);
+    border-left: 4px solid var(--warning-color);
+}
+
+.flagged-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--spacing-md);
+    padding-bottom: var(--spacing-sm);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.flagged-header h3 {
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.flagged-meta .badge {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.flagged-details {
+    margin-bottom: var(--spacing-md);
+}
+
+.detail-row {
+    display: flex;
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-xs);
+    font-size: 0.95rem;
+    flex-wrap: wrap;
+}
+
+.detail-label {
+    font-weight: 600;
+    color: var(--text-tertiary);
+    min-width: 120px;
+}
+
+.detail-value {
+    color: var(--text-primary);
+}
+
+.gemini-mark {
+    color: var(--primary-light);
+    font-style: italic;
+}
+
+.flags-display {
+    background: rgba(250, 204, 21, 0.08);
+    padding: var(--spacing-md);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--spacing-md);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.flags-display strong {
+    display: block;
+    margin-bottom: var(--spacing-sm);
+    color: var(--warning-color);
+}
+
+.flags-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-xs);
+}
+
+.flag-badge {
+    background: rgba(250, 204, 21, 0.2);
+    color: var(--warning-color);
+    padding: 0.35rem 0.9rem;
+    border-radius: var(--radius-pill);
+    font-size: 0.85rem;
+    font-weight: 600;
+    border: 1px solid rgba(250, 204, 21, 0.3);
+}
+
+.verification-info {
+    background: rgba(255, 255, 255, 0.03);
+    padding: var(--spacing-md);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--spacing-md);
+    font-size: 0.9rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.verification-info strong {
+    display: block;
+    margin-bottom: var(--spacing-xs);
+    color: var(--text-primary);
+}
+
+.flagged-actions {
+    display: flex;
+    gap: var(--spacing-sm);
+    margin-top: var(--spacing-md);
+    padding-top: var(--spacing-md);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.flagged-actions .btn {
+    flex: 0 0 auto;
+    min-width: fit-content;
+}
+
+.empty-message {
+    text-align: center;
+    padding: var(--spacing-xl);
+    color: var(--text-tertiary);
+    background: rgba(255, 255, 255, 0.02);
+    border-radius: var(--radius-xl);
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
+    background-color: rgba(2, 6, 23, 0.65);
+    overflow: auto;
+    backdrop-filter: blur(6px);
+}
+
+.modal-content {
+    background: var(--bg-primary);
+    margin: 2% auto;
+    padding: 0;
+    border-radius: var(--radius-xl);
+    width: 90%;
+    max-width: 600px;
+    max-height: 90vh;
+    box-shadow: var(--shadow-strong);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border-light);
+}
+
+.modal-header {
+    padding: var(--spacing-lg);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.modal-header h2 {
+    margin: 0;
+    color: var(--text-primary);
+}
+
+.close {
+    color: var(--text-tertiary);
+    font-size: 1.6rem;
+    cursor: pointer;
+}
+
+.close:hover {
+    color: var(--text-primary);
+}
+
+.modal-body {
+    padding: var(--spacing-lg);
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    max-height: calc(90vh - 160px);
+}
+
+.modal-body p {
+    margin: 10px 0;
+}
+
+.modal-body .flags-section {
+    margin: 20px 0;
+    background: rgba(255, 255, 255, 0.03);
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.flag-checkbox {
+    margin: 10px 0;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    border-radius: var(--radius-md);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.flag-checkbox label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+}
+
+.form-group {
+    margin: 20px 0;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.form-group textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+    font-family: inherit;
+    font-size: 0.95em;
+    resize: vertical;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+}
+
+.modal-footer {
+    padding: var(--spacing-lg);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing-sm);
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.modal-body::-webkit-scrollbar,
+.modal-body .flags-section::-webkit-scrollbar {
+    width: 8px;
+}
+
+.modal-body::-webkit-scrollbar-track,
+.modal-body .flags-section::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+}
+
+.modal-body::-webkit-scrollbar-thumb,
+.modal-body .flags-section::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+}
+
+.alert {
+    padding: 15px;
+    border-radius: var(--radius-md);
+    margin-bottom: 20px;
+    border: 1px solid var(--border-light);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+}
+
+.alert-info {
+    border-left: 4px solid var(--info-color);
+}
+
+.alert-danger {
+    border-left: 4px solid var(--danger-color);
+}
+
+@media (max-width: 1024px) {
+    .flagged-grid {
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .filters-section {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    
+    .filters-section input {
+        width: 100%;
+        font-size: 16px;
+    }
+    
+    .stats-section {
+        flex-direction: column;
+    }
+    
+    .flagged-grid {
+        grid-template-columns: 1fr;
+        gap: var(--spacing-md);
+    }
+    
+    .flagged-card {
+        padding: var(--spacing-md);
+    }
+    
+    .detail-row {
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 480px) {
+    .page-header h1 {
+        font-size: 1.75rem;
+    }
+    
+    .flagged-card {
+        padding: var(--spacing-sm);
+    }
+    
+    .detail-value {
+        font-size: 0.9rem;
+    }
+}
+</style>
+{% endblock %}
+

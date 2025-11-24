@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+
+{% block title %}Manual Evaluation - Answer Sheet Evaluation System{% endblock %}
+
+{% block content %}
+<div class="manual-eval-container">
+    <h1>✏️ Manual Evaluation</h1>
+    <p class="description">Override automatic scores with manual evaluation</p>
+    
+    <div class="manual-form">
+        <div class="form-section">
+            <h2>Evaluation Form</h2>
+            
+            <div class="form-group">
+                <label>Exam ID:</label>
+                <input type="text" id="exam_id" value="{{ exam_id }}" readonly>
+            </div>
+            
+            <div class="form-group">
+                <label>Student ID:</label>
+                <input type="text" id="student_id" value="{{ student_id }}" readonly>
+            </div>
+            
+            <div id="manualMarksSection">
+                <h3>Question Marks</h3>
+                <div id="marksFields"></div>
+            </div>
+            
+            <div class="form-group">
+                <label for="notes">Evaluation Notes:</label>
+                <textarea id="notes" placeholder="Add any notes about this evaluation..." rows="5"></textarea>
+            </div>
+            
+            <div class="action-buttons">
+                <button onclick="saveEvaluation()" class="btn btn-primary">Save Evaluation</button>
+                <button onclick="location.reload()" class="btn btn-secondary">Cancel</button>
+            </div>
+            
+            <div id="saveStatus"></div>
+        </div>
+        
+        <div class="info-section">
+            <h3>ℹ️ Automatic Evaluation</h3>
+            <div id="autoEvalInfo"></div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .manual-eval-container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: var(--spacing-lg);
+    }
+    
+    .description {
+        color: var(--text-secondary);
+        margin-bottom: var(--spacing-xl);
+    }
+    
+    .manual-form {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: var(--spacing-xl);
+    }
+    
+    .form-section, .info-section {
+        background: var(--bg-primary);
+        padding: var(--spacing-xl);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-md);
+        border: 1px solid var(--border-light);
+    }
+    
+    .form-group {
+        margin-bottom: var(--spacing-lg);
+    }
+    
+    .form-group label {
+        display: block;
+        margin-bottom: var(--spacing-xs);
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    
+    .form-group input[readonly] {
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--text-secondary);
+    }
+    
+    .form-group input, .form-group textarea {
+        width: 100%;
+        padding: 0.85rem 1rem;
+        border: 1px solid var(--border-light);
+        border-radius: var(--radius-md);
+        font-size: 1em;
+        font-family: inherit;
+        box-sizing: border-box;
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+    }
+    
+    .form-group textarea {
+        resize: vertical;
+    }
+    
+    #manualMarksSection {
+        background: rgba(255, 255, 255, 0.03);
+        padding: var(--spacing-md);
+        border-radius: var(--radius-md);
+        margin-bottom: var(--spacing-lg);
+        border: 1px dashed rgba(255, 255, 255, 0.15);
+    }
+    
+    #marksFields {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 15px;
+    }
+    
+    .marks-field {
+        display: flex;
+        flex-direction: column;
+    }
+    
+    .marks-field label {
+        font-size: 0.9em;
+        margin-bottom: 5px;
+        color: var(--text-secondary);
+    }
+    
+    .marks-field input {
+        padding: 8px;
+        border: 1px solid var(--border-light);
+        border-radius: var(--radius-md);
+        background: rgba(255, 255, 255, 0.02);
+        color: var(--text-primary);
+    }
+    
+    .action-buttons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--spacing-md);
+        margin-top: var(--spacing-lg);
+    }
+    
+    #saveStatus {
+        margin-top: var(--spacing-lg);
+    }
+    
+    .alert {
+        padding: var(--spacing-md);
+        border-radius: var(--radius-md);
+        margin-bottom: var(--spacing-sm);
+        border: 1px solid var(--border-light);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+    }
+    
+    .alert-success {
+        border-left: 4px solid var(--success-color);
+    }
+    
+    .alert-error {
+        border-left: 4px solid var(--danger-color);
+    }
+    
+    #autoEvalInfo {
+        background: rgba(255, 255, 255, 0.02);
+        padding: var(--spacing-md);
+        border-radius: var(--radius-md);
+        max-height: 400px;
+        overflow-y: auto;
+        border: 1px solid var(--border-light);
+    }
+    
+    .eval-item {
+        padding: 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 0.9em;
+    }
+    
+    .eval-item:last-child {
+        border-bottom: none;
+    }
+    
+    @media (max-width: 768px) {
+        .manual-form {
+            grid-template-columns: 1fr;
+        }
+        
+        .action-buttons {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+<script>
+async function loadAutoEvaluation() {
+    const examId = document.getElementById('exam_id').value;
+    const studentId = document.getElementById('student_id').value;
+    
+    console.log('Loading evaluation for:', { examId, studentId });
+    
+    if (!examId || !studentId) {
+        console.error('Missing exam_id or student_id');
+        return;
+    }
+    
+    try {
+        // Fetch automatic evaluation - this has the questions with marks
+        const evalResp = await fetch('/api/get-evaluation/' + encodeURIComponent(examId) + '/' + encodeURIComponent(studentId));
+        const evalData = await evalResp.json();
+        
+        if (evalData.success && evalData.data) {
+            const evaluation = evalData.data;
+            const questions = evaluation.per_question || [];
+            
+            // Create input fields for each question from the evaluation
+            let marksHtml = '';
+            questions.forEach(q => {
+                const qNum = q.question_number;
+                const maxMarks = q.max_marks;
+                marksHtml += '<div class="marks-field">';
+                marksHtml += '<label>Q' + qNum + ' (Max: ' + maxMarks + ')</label>';
+                marksHtml += '<input type="number" id="marks_q' + qNum + '" min="0" max="' + maxMarks + '" placeholder="0" step="0.5" value="' + q.scored_marks + '">';
+                marksHtml += '</div>';
+            });
+            
+            document.getElementById('marksFields').innerHTML = marksHtml;
+            
+            // Display automatic evaluation info
+            let infoHtml = '<div style="background: rgba(250,204,21,0.08); padding: 15px; border-radius: 12px; margin-bottom: 15px; border: 1px solid rgba(255,255,255,0.1); border-left: 4px solid var(--warning-color);">';
+            infoHtml += '<h4 style="margin: 0 0 10px 0; color: var(--text-primary);">Overall Score (Automatic)</h4>';
+            infoHtml += '<div style="font-size: 1.5em; font-weight: bold; color: var(--text-primary);">';
+            infoHtml += evaluation.overall.total_scored + ' / ' + evaluation.overall.total_max;
+            infoHtml += ' <span style="font-size: 0.8em; color: var(--text-tertiary); margin-left: 10px;">(' + evaluation.overall.percentage + '%)</span>';
+            infoHtml += '</div></div>';
+            infoHtml += '<h4 style="margin: 20px 0 10px 0; color: var(--text-primary);">Question-wise Breakdown:</h4>';
+            infoHtml += '<div style="display: grid; grid-template-columns: 1fr; gap: 10px;">';
+            
+            questions.forEach(q => {
+                const percentage = q.max_marks > 0 ? (q.scored_marks / q.max_marks * 100).toFixed(0) : 0;
+                const confidencePercent = (q.ocr_confidence * 100).toFixed(0);
+                const similarityPercent = (q.similarity * 100).toFixed(0);
+                
+                infoHtml += '<div style="background: rgba(255,255,255,0.03); padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid var(--primary-light);">';
+                infoHtml += '<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">';
+                infoHtml += '<strong>Q' + q.question_number + '</strong>';
+                infoHtml += '<span style="font-size: 1.1em; font-weight: bold; color: var(--primary-light);">';
+                infoHtml += q.scored_marks + '/' + q.max_marks + '</span></div>';
+                infoHtml += '<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 0.85em;">';
+                infoHtml += '<div><span style="color: var(--text-tertiary);">Score %:</span><strong style="display: block; color: var(--text-primary);">' + percentage + '%</strong></div>';
+                infoHtml += '<div><span style="color: var(--text-tertiary);">OCR Confidence:</span><strong style="display: block; color: var(--text-primary);">' + confidencePercent + '%</strong></div>';
+                infoHtml += '<div><span style="color: var(--text-tertiary);">Similarity:</span><strong style="display: block; color: var(--text-primary);">' + similarityPercent + '%</strong></div>';
+                infoHtml += '</div>';
+                infoHtml += '</div>';
+            });
+            
+            infoHtml += '</div>';
+            document.getElementById('autoEvalInfo').innerHTML = infoHtml;
+            
+        } else {
+            const errorMsg = evalData.message || 'Unknown error';
+            document.getElementById('marksFields').innerHTML = '<div style="color: var(--danger-color);">Note: ' + errorMsg + '</div>';
+            document.getElementById('autoEvalInfo').innerHTML = '<div style="color: var(--danger-color);">' + errorMsg + '</div>';
+        }
+    } catch (e) {
+        console.error('Error loading evaluation:', e);
+        document.getElementById('marksFields').innerHTML = '<div style="color: var(--danger-color);">Error: ' + e.message + '</div>';
+    }
+}
+
+async function saveEvaluation() {
+    const examId = document.getElementById('exam_id').value;
+    const studentId = document.getElementById('student_id').value;
+    const notes = document.getElementById('notes').value;
+    const statusDiv = document.getElementById('saveStatus');
+    
+    // Collect manual marks
+    const manualMarks = {};
+    const marksFields = document.querySelectorAll('.marks-field input');
+    marksFields.forEach(field => {
+        const qNum = field.id.replace('marks_q', '');
+        const value = parseFloat(field.value) || 0;
+        manualMarks[`q${qNum}`] = value;
+    });
+    
+    // Show loading overlay
+    showLoadingOverlay('Saving manual evaluation...');
+    
+    try {
+        const response = await fetch('{{ url_for("manual_evaluation") }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                exam_id: examId,
+                student_id: studentId,
+                manual_marks: manualMarks,
+                notes: notes
+            })
+        });
+        
+        const result = await response.json();
+        
+        // Hide loading overlay
+        hideLoadingOverlay();
+        
+        if (result.success) {
+            statusDiv.innerHTML = `
+                <div class="alert alert-success">
+                    <strong>✅ Success!</strong> Manual evaluation saved and results updated.
+                </div>
+            `;
+            setTimeout(() => {
+                window.location.href = '{{ url_for("results", exam_id="") }}' + examId + '&student_id=' + studentId;
+            }, 1500);
+        } else {
+            statusDiv.innerHTML = `<div class="alert alert-error"><strong>❌ Error:</strong> ${result.message}</div>`;
+        }
+    } catch (error) {
+        // Hide loading overlay on error
+        hideLoadingOverlay();
+        statusDiv.innerHTML = `<div class="alert alert-error"><strong>❌ Error:</strong> ${error.message}</div>`;
+    }
+}
+
+// Load on page load
+document.addEventListener('DOMContentLoaded', loadAutoEvaluation);
+</script>
+{% endblock %}
